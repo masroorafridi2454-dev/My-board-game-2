@@ -1,0 +1,50 @@
+import React,{useEffect,useMemo,useRef,useState}from'react';
+import{applyMove,chooseComputerMove,describe,Game,key,legalMoves,newGame,Piece}from'./engine/game';
+const STORAGE='the-board-save-v2';
+type Mode='local'|'computer';
+function playMoveSound(note:string|null){
+ if(!note||typeof window==='undefined')return;
+ try{const AudioCtor=window.AudioContext||(window as any).webkitAudioContext;if(!AudioCtor)return;const ctx=new AudioCtor();const now=ctx.currentTime;const capture=/captur|Smash|Spray|attack|transforms/i.test(note);const special=/teleport|Dash|Smash|Spray|formation/i.test(note);const osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='triangle';osc.frequency.setValueAtTime(capture?185:special?420:285,now);osc.frequency.exponentialRampToValueAtTime(capture?95:special?260:190,now+0.085);gain.gain.setValueAtTime(0.0001,now);gain.gain.exponentialRampToValueAtTime(0.12,now+0.008);gain.gain.exponentialRampToValueAtTime(0.0001,now+0.11);osc.connect(gain);gain.connect(ctx.destination);osc.start(now);osc.stop(now+0.12);osc.onended=()=>ctx.close();ctx.resume();}catch{}
+}
+function announceVictory(){
+ if(typeof window==='undefined')return;
+ // A short celebratory chime followed by the requested spoken victory phrase.
+ try{const AudioCtor=window.AudioContext||(window as any).webkitAudioContext;if(AudioCtor){const ctx=new AudioCtor();const now=ctx.currentTime;[523.25,659.25,783.99].forEach((frequency,index)=>{const osc=ctx.createOscillator(),gain=ctx.createGain(),start=now+index*0.13;osc.type='sine';osc.frequency.setValueAtTime(frequency,start);gain.gain.setValueAtTime(0.0001,start);gain.gain.exponentialRampToValueAtTime(0.13,start+0.02);gain.gain.exponentialRampToValueAtTime(0.0001,start+0.34);osc.connect(gain);gain.connect(ctx.destination);osc.start(start);osc.stop(start+0.36)});window.setTimeout(()=>ctx.close(),800);ctx.resume()}}catch{}
+ try{if('speechSynthesis'in window){window.speechSynthesis.cancel();const phrase=new SpeechSynthesisUtterance('Tu wagatalo!');phrase.lang='ps-PK';phrase.rate=0.88;phrase.pitch=1.05;window.speechSynthesis.speak(phrase)}}catch{}
+}
+export default function App(){
+ const [game,setGame]=useState<Game>(()=>{try{const s=localStorage.getItem(STORAGE);return s?JSON.parse(s):newGame()}catch{return newGame()}});
+ const [selected,setSelected]=useState<string|null>(null);
+ const [screen,setScreen]=useState<'home'|'game'|'rules'>('home');
+ const [mode,setMode]=useState<Mode>('local');
+ const [sound,setSound]=useState(true);
+ const [botThinking,setBotThinking]=useState(false);
+ const previousSoundMove=useRef<string|null>(game.lastMove);
+ const announcedWinner=useRef<string|null>(game.winner);
+ useEffect(()=>{localStorage.setItem(STORAGE,JSON.stringify(game))},[game]);
+ useEffect(()=>{const previous=previousSoundMove.current;previousSoundMove.current=game.lastMove;if(sound&&game.lastMove&&game.lastMove!==previous)playMoveSound(game.lastMove)},[game.lastMove,sound]);
+ useEffect(()=>{if(game.winner&&announcedWinner.current!==game.winner){announcedWinner.current=game.winner;if(sound)announceVictory()}if(!game.winner)announcedWinner.current=null},[game.winner,sound]);
+ useEffect(()=>{if(mode!=='computer'||game.turn!=='brown'||game.winner)return;setBotThinking(true);const timer=window.setTimeout(()=>{const choice=chooseComputerMove(game,'brown');if(choice)setGame(current=>current.turn==='brown'&&!current.winner?applyMove(current,choice.piece,choice.move):current);setBotThinking(false)},550);return()=>window.clearTimeout(timer)},[game,mode]);
+ const pieces=game.pieces;const active=pieces.find(p=>p.id===selected);
+ const moves=useMemo(()=>active?legalMoves(game,active):[],[game,active]);
+ function click(r:number,c:number){
+  if(game.winner||botThinking||(mode==='computer'&&game.turn==='brown'))return;
+  const chosen=pieces.find(p=>p.r===r&&p.c===c);
+  if(active&&moves.some(m=>m.r===r&&m.c===c)){
+   const move=moves.find(m=>m.r===r&&m.c===c)!;setGame(applyMove(game,active,move));setSelected(null);return;
+  }
+  if(chosen?.side===game.turn){setSelected(chosen.id);return;}
+  setSelected(null);
+ }
+ function startNew(){if(confirm('Start a new game? The current match will be replaced.')){setGame(newGame());setSelected(null);setScreen('game')}}
+ function start(modeChoice:Mode){setMode(modeChoice);setGame(newGame());setSelected(null);setScreen('game')}
+ if(screen==='home')return <main className="home"><div className="crest">♔</div><p className="eyebrow">A BATTLE OF STRATEGY AND TERRITORY</p><h1>TAKHTE KHYBER</h1><p className="sub">An original two-player strategy game</p><button className="primary" onClick={()=>start('computer')}>Play vs Computer</button><button onClick={()=>start('local')}>Local Two Player</button><button onClick={()=>setScreen('rules')}>How to Play & Game Rules</button><div className="home-foot">COMPUTER OPPONENT · LOCAL TWO-PLAYER · ANDROID BROWSER</div></main>;
+ if(screen==='rules')return <main className="panel"><button onClick={()=>setScreen('home')}>← Back</button><h1>How to Play</h1><p><b>Objective:</b> White and Brown take turns moving one piece. Win by bringing your King to F6 (the Throne) or capturing the opposing King.</p><p><b>Board:</b> A is the bottom row and K is the top row. Column 1 is on the right; column 11 is on the left. Grey squares form the King Road.</p><p><b>Turns:</b> White moves first. Tap one of your pieces, then tap a highlighted legal destination. Green squares are moves; outlined squares are captures.</p><p><b>King:</b> The King follows the grey road. Each non-King turn earns one charge. Charges allow a longer road dash; moving the King consumes the charge pool. After moving the King, move another piece on your next turn.</p><p><b>Elephant:</b> Moves one adjacent square in any of the eight directions, cannot capture, and protects the eight surrounding squares. Only a Lion can destroy it, and only when it is within the Lion’s legal special range.</p><p><b>Pawn:</b> Can move one square forward/backward and diagonally one or two squares. Three friendly Pawns stacked on one square become a Lion.</p><p><b>Specials:</b> Dogs can spray a qualifying consecutive diagonal Pawn formation. Bears and Horses use their illustrated directional movement patterns. A Horse at the far edge of enemy territory may teleport to the first square of its own central vertical line, if unoccupied. A Lion can capture a consecutive diagonal Pawn formation and move to the last Pawn’s square. Its Elephant attack works only within its legal range.</p><p className="muted">The Elephant moves one square in any direction but cannot capture. Its protection zone prevents enemies from entering the eight surrounding squares while it remains on the board.</p></main>;
+ return <main className="game-shell">
+  <header><button className="back" onClick={()=>setScreen('home')}>‹</button><div><div className="brand">TAKHTE KHYBER</div><div className="turn">{game.winner?`${game.winner.toUpperCase()} WINS`:botThinking?'COMPUTER THINKING…': `${game.turn.toUpperCase()}’S TURN`}</div></div><button onClick={()=>setSound(x=>!x)} aria-label={sound?'Mute sounds':'Enable sounds'}>{sound?'♪ Sound on':'♪ Muted'}</button><button onClick={startNew}>New Game</button></header>
+  <section className="status"><div className={game.turn==='white'?'on':''}>⚪ WHITE <b>{game.charges.white} charges</b>{game.cooldown.white?' · King cooldown':''}</div><div className={game.turn==='brown'?'on':''}>🟤 BROWN <b>{game.charges.brown} charges</b>{game.cooldown.brown?' · King cooldown':''}</div></section>
+  <div className="board-wrap"><div className="board"><div className="corner"></div>{Array.from({length:11},(_,c)=><div className="col-label" key={c}>{11-c}</div>)}{Array.from({length:11},(_,ri)=>{const r=10-ri;return <React.Fragment key={r}><div className="row-label">{'ABCDEFGHIJK'[r]}</div>{Array.from({length:11},(_,c)=>{const p=pieces.find(x=>x.r===r&&x.c===c);const move=moves.find(x=>x.r===r&&x.c===c);const kingRoad=(r===5)||(c===10&&r<=4)||(c===0&&r>=6);const throne=r===5&&c===5;return <button key={`${r}-${c}`} className={`sq ${r<5?'white-ter':r>5?'brown-ter':'road'} ${kingRoad?'road':''} ${throne?'throne':''} ${selected===p?.id?'selected':''} ${move?'legal':''} ${p?.side||''}`} onClick={()=>click(r,c)} aria-label={`${'ABCDEFGHIJK'[r]}${11-c}${p?`, ${p.side} ${p.kind}`:''}`}>{p&&<><span className="piece">{describe(p)}</span><span className="piece-name">{p.kind==='Pawn'?(p.stack&&p.stack>1?`P×${p.stack}`:'P'):p.kind.slice(0,2).toUpperCase()}</span></>}{move&&!p&&<i/>}{move&&p&&<i className="capture-dot"/>}</button>})}</React.Fragment>})}</div></div>
+  {game.winner&&<div className="win" role="dialog" aria-modal="true" aria-labelledby="victory-title"><div className="victory-crest">♛</div><p className="victory-kicker">TAKHTE KHYBER</p><h2 id="victory-title">{game.winner.toUpperCase()} WINS!</h2><p>{game.reason}</p><p className="victory-phrase">TU WAGATALO!</p><p className="victory-caption">You won!</p><button className="primary" onClick={()=>{setGame(newGame());setSelected(null)}}>New Game</button><button onClick={()=>setScreen('home')}>Main Menu</button></div>}
+  <section className="below"><div className="hint">{mode==='computer'?'Playing against the computer as White. ':''}{botThinking?'Computer is choosing a legal move… ':active?`${active.side.toUpperCase()} ${active.kind} selected · ${moves.length} legal option(s)${moves.some(m=>m.special)?' · special move available':''}`:'Tap one of your pieces to view its legal moves.'}</div><div className="action-row"><button onClick={()=>setSelected(null)}>Clear selection</button><button onClick={()=>setScreen('rules')}>Rules</button><button onClick={startNew}>Restart</button></div><div className="history"><h3>Move history</h3>{game.history.length?game.history.slice(-10).reverse().map((x,i)=><p key={`${game.history.length-i}-${x}`}>{game.history.length-i}. {x}</p>):<p className="muted">No moves yet.</p>}</div><p className="notice">{mode==='computer'?'You are White; the computer controls Brown. ': 'Local two-player mode. '}Game progress saves automatically on this device.</p></section>
+ </main>
+}
