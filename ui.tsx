@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState}from'react';
-import{applyMove,chooseComputerMove,describe,Game,key,legalMoves,newGame,Piece}from'./engine/game';
+import{applyMove,chooseComputerMove,describe,Game,key,legalMoves,newGame,Piece}from'./game';
 const STORAGE='the-board-save-v2';
 type Mode='local'|'computer';
 function playMoveSound(note:string|null){
